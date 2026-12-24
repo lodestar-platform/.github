@@ -8,6 +8,7 @@ The Lodestar Platform's icon family: one parent mark and one icon per repository
   <img src="icons/deploy-256.png" width="96" alt="deploy">
   <img src="icons/pipelines-256.png" width="96" alt="pipelines">
   <img src="icons/fullstack-template-256.png" width="96" alt="fullstack_template">
+  <img src="icons/charts-256.png" width="96" alt="charts">
 </p>
 
 ## What is here

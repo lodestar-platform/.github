@@ -180,12 +180,30 @@ def fullstack_template() -> str:
 
 
 # File name: the repository's name, lower case, hyphens. The parent mark comes first.
+def charts() -> str:
+    """The sea chart a project sails by: a folded chart of three faceted panels, a cyan course to its port."""
+    xs, up, down, tall = (222.0, 415.3, 608.7, 802.0), 318.0, 392.0, 314.0
+    tops = (down, up, down, up)
+    panels = ""
+    for i, fill in enumerate((GOLD, SHADOW, GOLD)):
+        a, b = (xs[i], tops[i]), (xs[i + 1], tops[i + 1])
+        panels += poly([a, b, (b[0], b[1] + tall), (a[0], a[1] + tall)], fill)
+    course = "M302,592 C392,470 470,470 530,535 S650,590 712,470"
+    route = "".join(
+        f'<path d="{course}" fill="none" stroke="{colour}" stroke-width="{width}" stroke-linecap="round" '
+        f'stroke-linejoin="round"/><circle cx="712" cy="462" r="{radius}" fill="{colour}"/>'
+        for colour, width, radius in ((NAVY, 70, 78), (CYAN, 34, 56))
+    )
+    return panels + route
+
+
 ICONS: dict[str, Callable[[], str]] = {
     "lodestar-platform": lodestar_platform,
     "infra": infra,
     "deploy": deploy,
     "pipelines": pipelines,
     "fullstack-template": fullstack_template,
+    "charts": charts,
 }
 
 

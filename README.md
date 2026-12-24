@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/lodestar-platform/.github/main/brand/icons/lodestar-platform-256.png" alt="" width="112" align="right">
+
 # .github
 
 The Lodestar Platform organization's profile and brand.

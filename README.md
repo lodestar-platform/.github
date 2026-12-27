@@ -12,3 +12,7 @@ The Lodestar Platform organization's profile and brand.
 
 This repository holds no community health files (such as `SECURITY.md` or issue templates), so it
 sets no defaults for the organization's other repositories.
+
+On each pull request the CI checks the icons, and the job `Baseline` adds the checks that every repository of the
+organization shares: secrets, workflows and new dependencies. They come from
+[`pipelines`](https://github.com/lodestar-platform/pipelines) at a released version.

@@ -43,3 +43,5 @@ Exporting needs the cairo library (`libcairo2` on Debian and Ubuntu).
 
 The drawings and the tools are under the [Apache License 2.0](../LICENSE). As its section 6 says,
 the license grants no rights to the Lodestar name or marks.
+
+<!-- trial of the code scanning rule -->

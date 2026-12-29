@@ -46,7 +46,7 @@ No other hue, no gradients, no glow, no texture, no text or letters.
 | `deploy` | deploy | a release landing where it runs | faceted gold arrow rising through a cyan ring |
 | `pipelines` | pipelines | one path through ordered stages | S-shaped gold path, cyan start and end stages, faceted gold middle stage |
 | `fullstack-template` | fullstack_template | the tiers of a service | faceted gold diamond over a gold and a cyan chevron |
-| `charts` | charts (not created yet) | the sea chart a project sails by | folded chart of three gold panels, a cyan course to its port |
+| `charts` | charts | the sea chart a project sails by | folded chart of three gold panels, a cyan course to its port |
 
 Unused metaphors that fit the language: observability, a pulse line through radar arcs; security,
 a faceted shield or key; networking, routed nodes; data, a vault of layered blocks; testing, a
@@ -106,3 +106,5 @@ calibration mark or a check inside a lens; messaging, routed signal waves.
 | Thin strokes or small details | Fewer, larger shapes; check the 32 px row |
 | Cyan as the main mass | Gold for the symbol, cyan for what connects it |
 | A miniature parent star as a badge on a repository icon | The family shares a language, not a badge |
+
+Last checked: 2026-12-29.

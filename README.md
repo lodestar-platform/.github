@@ -7,6 +7,8 @@ The Lodestar Platform organization's profile and brand.
 - [`profile/README.md`](profile/README.md): the page on the organization's GitHub profile.
 - [`brand/`](brand/README.md): the icon family, its SVG masters and PNG exports, and the tools that
   draw and check them.
+- [`NAMING.md`](NAMING.md): how the organization's repositories name things and write their pages. The other
+  repositories hold a copy, and [`tools/naming_copy.py`](tools/naming_copy.py) seals and compares the copies.
 - [`.claude/skills/lodestar-brand-icons/`](.claude/skills/lodestar-brand-icons/SKILL.md): how to add
   or change an icon, for people and coding agents.
 

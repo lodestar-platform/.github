@@ -1,5 +1,4 @@
-// markdownlint for the pages. No job runs it yet: the job that runs it from the container image
-// davidanson/markdownlint-cli2, pinned by digest, comes with the first repository that switches it on.
+// markdownlint for the pages, run in CI from the image pinned there. Other repositories take this file as it is.
 {
   "config": {
     // line length: a sentence or a command stays on its line
@@ -12,10 +11,14 @@
     "MD033": false,
     // a code block without a language: our plain blocks are outputs
     "MD040": false,
+    // a space inside a code span: some of ours show exactly that space
+    "MD038": false,
     // the first line need not be a heading: a README may begin with an image
     "MD041": false,
     // spaces beside the pipes of a table
     "MD060": false
   },
-  "gitignore": true
+  "gitignore": true,
+  // its shared part is sealed: what markdownlint finds there waits for the next version
+  "ignores": ["NAMING.md"]
 }

@@ -12,6 +12,7 @@ The other repositories copy the shared part word for word from this file. It cha
 - **Python tools (N13):** `brand/tools/<verb>_<noun>.py`, each with its `.lock` file.
 - **A new version:** change the shared part, then `python3 -I tools/naming_copy.py seal X.Y.Z`. A copy takes everything between the two markers, and line 1.
 - **Old names still to move:** none.
+- **Pages:** `tools/docs_check.py` reads them in CI, with the rules of `tools/docs-check.json`. Other repositories copy the script word for word; `tools/naming_copy.py seal X.Y.Z tools/docs_check.py` seals a new version.
 
 <!-- naming:shared:start -->
 

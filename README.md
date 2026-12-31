@@ -11,6 +11,7 @@ The Lodestar Platform organization's profile and brand.
   repositories hold a copy, and [`tools/naming_copy.py`](tools/naming_copy.py) seals and compares the copies. [`tools/docs_check.py`](tools/docs_check.py) checks the Markdown pages of a repository.
 - [`.claude/skills/lodestar-brand-icons/`](.claude/skills/lodestar-brand-icons/SKILL.md): how to add
   or change an icon, for people and coding agents.
+- [`AGENTS.md`](AGENTS.md): the commands and rules for coding agents.
 
 This repository holds no community health files (such as `SECURITY.md` or issue templates), so it
 sets no defaults for the organization's other repositories.

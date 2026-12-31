@@ -6,11 +6,15 @@ The other repositories copy the shared part word for word from this file. It cha
 
 ## This repository
 
-- **Role:** the source of the shared part below. A new convention version lands here first, then in each repository through its own sync.
-- **Prefix:** none. This repository has no scripts or settings of its own.
+- **Role:** the source of the shared part below. A new convention version lands here first, then in a pull request in each repository with a copy ("A new version" below).
+- **Prefix:** none. This repository has no shell scripts or settings of its own.
 - **Icon files (N2):** `brand/icons/<repository>.svg` is the master. Its exports are `<repository>.png`, `<repository>-<px>.png` and `<repository>-social.png`, where `<repository>` is the repository's GitHub name without the `lodestar-` prefix (`infra`), and `lodestar-platform` stands for the organization. `fullstack-template` is already the name the repository gets with D2.
 - **Python tools (N13):** `brand/tools/<verb>_<noun>.py`, each with its `.lock` file.
-- **A new version:** change the shared part, then `python3 -I tools/naming_copy.py seal X.Y.Z`. A copy takes everything between the two markers, and line 1.
+- **A new version:**
+  1. Change the shared part, and seal it: `python3 -I tools/naming_copy.py seal X.Y.Z`. A new major version makes names or pages wrong that were right; a minor one adds a rule or a word; a patch changes no rule.
+  2. Merge that here first.
+  3. In each repository with a copy, open a pull request that replaces line 1 and everything between the two markers. Its own section stays. `python3 -I tools/naming_copy.py check` in that repository says whether the copy is exact.
+  4. The copies are in `infra`, `pipelines`, `charts`, `deploy`, the documentation site (`lodestar-platform.github.io`) and orrery. The weekly job `naming-drift.yml` compares the public ones of the organization and opens an issue for an old one; look at `deploy` and orrery by hand.
 - **Old names still to move:** none.
 - **Pages:** `tools/docs_check.py` reads them in CI, with the rules of `tools/docs-check.json`. Other repositories copy the script word for word; `tools/naming_copy.py seal X.Y.Z tools/docs_check.py` seals a new version.
 

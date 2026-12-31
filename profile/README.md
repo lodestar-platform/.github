@@ -27,7 +27,7 @@ Lodestar is an open-source platform for developers and small teams who run their
   </tr>
   <tr>
     <td width="80" align="center"><img src="https://raw.githubusercontent.com/lodestar-platform/.github/main/brand/icons/charts-256.png" width="56" height="56" alt=""></td>
-    <td><a href="https://github.com/lodestar-platform/charts"><strong>charts</strong></a><br>Shared Helm charts, released as signed packages: a service's objects, a project's namespaces and its secret store.</td>
+    <td><a href="https://github.com/lodestar-platform/charts"><strong>charts</strong></a><br>Shared Helm charts, released as signed packages: a service's objects, a project's namespaces, its secret store, and a guard against deleting what must stay.</td>
   </tr>
   <tr>
     <td width="80" align="center"><img src="https://raw.githubusercontent.com/lodestar-platform/.github/main/brand/icons/infra-256.png" width="56" height="56" alt=""></td>

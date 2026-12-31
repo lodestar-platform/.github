@@ -119,7 +119,7 @@ class Page:
                 continue
             deep = text.startswith(("    ", "\t"))
             if not (deep and not in_list and (indented or blank)):  # indented code holds no comment
-                text = re.sub(r"(`+)(?:(?!\1).)*\1|<!--.*?-->", lambda m: m[0] if m[1] else "", text)
+                text = re.sub(r"(`+)(?:(?!\1).)*\1|<!--.*?--!?>", lambda m: m[0] if m[1] else "", text, flags=re.S)
                 opened = re.sub(r"(`+).*?\1", lambda m: " " * len(m[0]), text).rfind("<!--")
                 if opened >= 0 and last_end > number:
                     comment, text = True, text[:opened]

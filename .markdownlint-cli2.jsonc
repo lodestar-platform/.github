@@ -1,0 +1,12 @@
+// markdownlint for the pages. No job runs it yet; a repository switches it on when its pages are in order.
+{
+  "config": {
+    // line length
+    "MD013": false,
+    // the same heading under two different parents
+    "MD024": { "siblings_only": true },
+    // inline HTML
+    "MD033": false
+  },
+  "gitignore": true
+}

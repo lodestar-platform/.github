@@ -1,7 +1,8 @@
 name: Naming drift
 
-# Once a week: is the shared part of NAMING.md the same in every public repository that has a copy? An old or an edited
-# copy, or one that could not be read, opens an issue here; the issue stays one until somebody closes it.
+# Once a week: are the shared part of NAMING.md and the copied scripts the same in every public repository that has a
+# copy? An old or an edited copy, or one that could not be read, opens an issue here; the issue stays one until somebody
+# closes it.
 on:
   schedule:
     - cron: "41 5 * * 1"
@@ -30,17 +31,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TITLE: NAMING.md differs between the repositories
+          TITLE: A copied file differs between the repositories
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           rc=0
-          python3 -I tools/naming_copy.py drift >found.txt 2>&1 || rc=$?
+          for file in NAMING.md tools/naming_copy.py tools/docs_check.py; do
+            python3 -I tools/naming_copy.py drift "${file}" >>found.txt 2>&1 || rc=1
+          done
           cat found.txt
           [[ "${rc}" -ne 0 ]] || exit 0
           {
-            printf 'The weekly comparison of the shared part of NAMING.md found:\n\n'
+            printf 'The weekly comparison of the copied files found:\n\n'
             sed 's/^/    /' found.txt
-            printf '\nCopy everything between the two markers, and line 1, from this repository. Run: %s\n' "${RUN_URL}"
+            printf '\nNAMING.md: copy everything between the two markers, and line 1. A script: copy the whole file.\n'
+            printf 'Run: %s\n' "${RUN_URL}"
           } >body.md
           open="$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
           if [[ -n "${open}" ]]; then

@@ -6,6 +6,7 @@ import io
 import re
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -33,7 +34,7 @@ class Copies(unittest.TestCase):
         return code, out.getvalue()
 
     def drift(self, answers):
-        def fetch(name):
+        def fetch(name, path="NAMING.md"):
             answer = answers.get(name, self.sealed)
             if isinstance(answer, Exception):
                 raise answer
@@ -89,6 +90,59 @@ class Copies(unittest.TestCase):
         code, text = self.drift({"pipelines": OSError("away")})
         self.assertEqual(code, 2)
         self.assertIn("pipelines: away", text)
+
+
+class Scripts(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / "tool.py"
+        self.file.write_text(f"#!/usr/bin/env python3\n# lodestar-copy 0.0.0 sha256={'0' * 64}\nprint(1)\n")
+        self.run_it("seal", "1.0.0", str(self.file))
+        self.sealed = self.file.read_text()
+
+    run_it = Copies.run_it
+
+    def drift(self, answers):
+        def fetch(name, path):
+            self.assertEqual(path, "tools/tool.py")
+            answer = answers.get(name, self.sealed)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(naming, "fetch", fetch):
+            return self.run_it("drift", str(self.file))
+
+    def test_the_repositorys_own_scripts_are_sealed(self):
+        for name in ("naming_copy.py", "docs_check.py"):
+            self.assertEqual(self.run_it("check", str(ROOT / "tools" / name))[0], 0, name)
+
+    def test_seal_changes_line_2_only(self):
+        self.assertRegex(self.sealed.split("\n")[1], r"\A# lodestar-copy 1\.0\.0 sha256=[0-9a-f]{64}\Z")
+        self.assertEqual(self.sealed.split("\n")[2:], ["print(1)", ""])
+        self.assertEqual(self.run_it("check", str(self.file))[0], 0)
+
+    def test_an_edited_script_is_found(self):
+        for old, new in (("print(1)", "print(2)"), ("python3", "python")):
+            self.file.write_text(self.sealed.replace(old, new))
+            code, text = self.run_it("check", str(self.file))
+            self.assertEqual(code, 1, text)
+            self.assertIn("edited by hand", text)
+
+    def test_a_script_without_a_seal_is_no_pass(self):
+        self.file.write_text("print(1)\n")
+        self.assertEqual(self.run_it("check", str(self.file))[0], 2)
+
+    def test_a_repository_without_the_script_is_no_finding(self):
+        gone = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        code, text = self.drift({"infra": gone})
+        self.assertEqual(code, 0, text)
+        self.assertIn(f"so are {len(naming.SCRIPT_COPIES) - 1} copies", text)
+
+    def test_an_edited_copy_and_an_unreachable_one_are_named(self):
+        self.assertEqual(self.drift({"charts": self.sealed.replace("print(1)", "x")})[0], 1)
+        self.assertEqual(self.drift({"charts": urllib.error.HTTPError("u", 500, "no", {}, None)})[0], 2)
 
 
 if __name__ == "__main__":

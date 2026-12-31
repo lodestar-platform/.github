@@ -1,0 +1,3 @@
+{
+  "rules": ["links", "anchors", "line-links", "titles", "index", "head", "places", "commands", "paths", "options", "variables", "shell"]
+}

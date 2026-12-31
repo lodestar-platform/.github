@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The shared part of NAMING.md: seal it, check a copy of it, or look for old copies.
+# lodestar-copy 1.0.0 sha256=c587e598a1d692c96e971ad03398b36084eeeb69e0aa56ae98330f1ec783fa06
+"""The shared part of NAMING.md, and the scripts that repositories copy: seal one, check a copy, or look for old copies.
 
 Usage: python3 -I tools/naming_copy.py seal VERSION [FILE]
        python3 -I tools/naming_copy.py check [FILE]
@@ -10,20 +11,26 @@ Usage: python3 -I tools/naming_copy.py seal VERSION [FILE]
   drift  compare FILE with the public copies on GitHub, exit 1 when one is old or was edited
 
 FILE is NAMING.md of the working folder when it is not given. A repository with a copy keeps this script beside it.
+A FILE that ends in .py is a copied script: line 2 holds its version and the checksum of all its other lines, and its
+copies lie at tools/<name>. A repository without a copy of a script is no finding.
 Exit codes: 0 in order, 1 a finding (one line each), 2 misuse or a copy that cannot be read
 """
 
 import hashlib
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 START, END = "<!-- naming:shared:start -->", "<!-- naming:shared:end -->"
 HEADER = re.compile(r"<!-- lodestar-naming (\d+\.\d+\.\d+) sha256=([0-9a-f]{64}) -->")
+SEAL = re.compile(r"# lodestar-copy (\d+\.\d+\.\d+) sha256=([0-9a-f]{64})")
 # The public copies. `deploy` is private and a repository outside the organization checks itself.
 COPIES = ("infra", "pipelines", "charts", "lodestar-platform.github.io")
-ADDRESS = "https://raw.githubusercontent.com/lodestar-platform/{}/main/NAMING.md"
+# The template copies scripts, never NAMING.md.
+SCRIPT_COPIES = (*COPIES, "fullstack_template")
+ADDRESS = "https://raw.githubusercontent.com/lodestar-platform/{}/main/{}"
 
 
 class Unreadable(Exception):
@@ -39,48 +46,62 @@ def shared(text: str) -> str:
     return "".join(lines[bare.index(START) + 1 : bare.index(END)])
 
 
-def checksum(text: str) -> str:
-    return hashlib.sha256(shared(text).encode()).hexdigest()
+def checksum(text: str, script: bool = False) -> str:
+    if script:
+        lines = text.splitlines(keepends=True)
+        body = "".join(lines[:1] + lines[2:])
+    else:
+        body = shared(text)
+    return hashlib.sha256(body.encode()).hexdigest()
 
 
-def header(text: str) -> tuple[str, str]:
-    """(version, checksum) of line 1."""
-    found = HEADER.fullmatch(text.split("\n", 1)[0])
+def header(text: str, script: bool = False) -> tuple[str, str]:
+    """(version, checksum) of line 1, or of line 2 of a script."""
+    lines = text.split("\n", 2)
+    number = 1 if script else 0
+    found = (SEAL if script else HEADER).fullmatch(lines[number] if number < len(lines) else "")
     if not found:
-        raise Unreadable("line 1 is not `<!-- lodestar-naming X.Y.Z sha256=... -->`")
+        form = "# lodestar-copy" if script else "<!-- lodestar-naming"
+        raise Unreadable(f"line {number + 1} is not `{form} X.Y.Z sha256=...`")
     return found[1], found[2]
 
 
-def problem(text: str) -> str:
+def problem(text: str, script: bool = False) -> str:
     """Why the copy is not in order, or nothing."""
-    version, written = header(text)
-    if checksum(text) != written:
-        return f"the shared part is not the one of version {version}: it was edited by hand"
+    version, written = header(text, script)
+    if checksum(text, script) != written:
+        part = "script" if script else "shared part"
+        return f"the {part} is not the one of version {version}: it was edited by hand"
     return ""
 
 
-def fetch(name: str) -> str:
-    with urllib.request.urlopen(ADDRESS.format(name), timeout=30) as answer:
+def fetch(name: str, path: str = "NAMING.md") -> str:
+    with urllib.request.urlopen(ADDRESS.format(name, path), timeout=30) as answer:
         return answer.read().decode()
 
 
-def drift(text: str) -> tuple[list[str], list[str]]:
-    """(findings, copies that could not be read)."""
-    findings, unread = [], []
-    version, written = header(text)
-    for name in COPIES:
+def drift(text: str, script: str = "") -> tuple[list[str], list[str], int]:
+    """(findings, copies that could not be read, copies that were compared). `script` is the name of a copied script."""
+    findings, unread, compared = [], [], 0
+    version, written = header(text, bool(script))
+    for name in SCRIPT_COPIES if script else COPIES:
         try:
-            copy = fetch(name)
-            theirs, _ = header(copy)
-            wrong = problem(copy)
+            copy = fetch(name, f"tools/{script}" if script else "NAMING.md")
+            compared += 1
+            theirs, _ = header(copy, bool(script))
+            wrong = problem(copy, bool(script))
+        except urllib.error.HTTPError as error:
+            if not (script and error.code == 404):
+                unread.append(f"{name}: {error}")
+            continue
         except (OSError, UnicodeDecodeError, Unreadable) as error:
             unread.append(f"{name}: {error}")
             continue
         if wrong:
             findings.append(f"{name}: {wrong}")
-        elif checksum(copy) != written:
+        elif checksum(copy, bool(script)) != written:
             findings.append(f"{name}: version {theirs}, and the source has {version}")
-    return findings, unread
+    return findings, unread, compared
 
 
 def main(args: list[str]) -> int:
@@ -94,16 +115,24 @@ def main(args: list[str]) -> int:
         print("naming_copy: seal needs a version X.Y.Z", file=sys.stderr)
         return 2
     path = Path(rest[0] if rest else "NAMING.md")
+    script = path.suffix == ".py"
+    compared = 0
     try:
         text = path.read_text(encoding="utf-8")
         if action == "seal":
-            header(text)
-            body = text.split("\n", 1)[1]
-            path.write_text(f"<!-- lodestar-naming {version} sha256={checksum(text)} -->\n{body}", encoding="utf-8")
+            header(text, script)
+            lines = text.split("\n")
+            if script:
+                lines[1] = f"# lodestar-copy {version} sha256={checksum(text, script)}"
+            else:
+                lines[0] = f"<!-- lodestar-naming {version} sha256={checksum(text)} -->"
+            path.write_text("\n".join(lines), encoding="utf-8")
             print(f"sealed: {path}, version {version}")
             return 0
-        wrong = problem(text)
-        findings, unread = ([wrong], []) if wrong else drift(text) if action == "drift" else ([], [])
+        wrong = problem(text, script)
+        findings, unread = [wrong] if wrong else [], []
+        if action == "drift" and not wrong:
+            findings, unread, compared = drift(text, path.name if script else "")
     except (OSError, UnicodeDecodeError, Unreadable) as error:
         print(f"naming_copy: {path}: {error}", file=sys.stderr)
         return 2
@@ -113,9 +142,8 @@ def main(args: list[str]) -> int:
         return 1
     if unread:
         return 2
-    print(
-        f"ok: {path} is version {header(text)[0]}" + (f", and so are {len(COPIES)} copies" if action == "drift" else "")
-    )
+    copies = f", and so are {compared} copies" if action == "drift" else ""
+    print(f"ok: {path} is version {header(text, script)[0]}{copies}")
     return 0
 
 

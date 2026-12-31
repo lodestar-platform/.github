@@ -1,0 +1,83 @@
+name: Docs links
+run-name: "${{ github.event_name == 'schedule' && format('scheduled: {0}', github.workflow) || format('by hand: {0}, {1}', github.workflow, github.actor) }}"
+
+# Once a week: do the links between the public repositories, and to the website, still lead somewhere, headings
+# included? It is not part of pull requests: another repository's change must not turn one of them red. A broken link
+# opens an issue here. `deploy` is private: links into it are listed as not checked.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docs-links
+  cancel-in-progress: false
+
+jobs:
+  links:
+    name: Links between the repositories
+    if: github.repository == 'lodestar-platform/.github'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write # open the issue that names the broken links
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install lychee
+        env:
+          VERSION: 0.24.2
+          SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/lychee.tar.gz" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz"
+          printf '%s  %s\n' "${SHA256}" "${RUNNER_TEMP}/lychee.tar.gz" | sha256sum --check
+          mkdir "${RUNNER_TEMP}/lychee"
+          tar -xzf "${RUNNER_TEMP}/lychee.tar.gz" -C "${RUNNER_TEMP}/lychee"
+          found="$(find "${RUNNER_TEMP}/lychee" -type f -name lychee)"
+          install -D "${found}" "${RUNNER_TEMP}/bin/lychee"
+      - name: Check, and open an issue for a broken link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Broken links between the repositories
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          here="${PWD}"
+          repos="${RUNNER_TEMP}/repos"
+          mkdir "${repos}"
+          git clone --quiet . "${repos}/.github"
+          for name in charts fullstack_template infra lodestar-platform.github.io pipelines; do
+            git clone --quiet --depth 1 "https://github.com/lodestar-platform/${name}" "${repos}/${name}"
+          done
+          cd "${repos}"
+          mapfile -t pages < <(for repo in * .github; do
+            git -C "${repo}" ls-files -- '*.md' ':!:*CHANGELOG.md' ':!:tests/*' | sed "s|^|${repo}/|"
+          done)
+          ours='^https://(github\.com/(lodestar-platform/(\.github|charts|fullstack_template|infra|pipelines|lodestar-platform\.github\.io)|[^/]+/orrery)|lodestar-platform\.github\.io)([/#?]|$)'
+          rc=0
+          "${RUNNER_TEMP}/bin/lychee" --no-progress --include-fragments=anchor-only --max-retries 3 \
+            --include "${ours}" -- "${pages[@]}" >"${here}/found.txt" 2>&1 || rc=$?
+          private="$(grep -ohE 'https://github\.com/lodestar-platform/deploy[^] )>"`]*' -- "${pages[@]}" | sort -u || true)"
+          cd "${here}"
+          cat found.txt
+          printf 'Not checked, the repository is private:\n%s\n' "${private:-none}" | tee not-checked.txt
+          [[ "${rc}" -ne 0 ]] || exit 0
+          {
+            printf 'The weekly link check found (lychee ended with %s):\n\n' "${rc}"
+            sed 's/^/    /' found.txt
+            printf '\n'
+            sed 's/^/    /' not-checked.txt
+            printf '\nRun: %s\n' "${RUN_URL}"
+          } >body.md
+          open="$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [[ -n "${open}" ]]; then
+            gh issue edit "${open}" --body-file body.md
+          else
+            gh issue create --title "${TITLE}" --body-file body.md
+          fi

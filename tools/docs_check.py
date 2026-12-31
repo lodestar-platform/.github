@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# lodestar-copy 1.0.0 sha256=4b2bc4ec4cab90c12cffc2fbc4c177f82299dcac6ffa5af24993456ad3af4325
+# lodestar-copy 1.0.0 sha256=5d004edafc17a26bcf6add3e008f45376efea9595d62c299f985cce996a2fd14
 """Checks the Markdown pages of a repository, without a network. It runs nothing from a page.
 
 Usage: python3 -I tools/docs_check.py [--root DIR] [--config FILE]

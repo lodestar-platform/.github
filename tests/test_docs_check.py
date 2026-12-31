@@ -286,6 +286,86 @@ class FoundOnRealPages(Repo):
         self.assertIn("not judged: 5", text)
 
 
+class Reviewed(Repo):
+    def remote(self, name):
+        address = f"https://github.com/lodestar-platform/{name}.git"
+        subprocess.run(["git", "-C", str(self.root), "remote", "add", "origin", address], check=True)
+
+    def test_the_shared_markers_count_in_the_root_naming_page_only(self):
+        page = "<!-- naming:shared:start -->\n`make nothing`\n<!-- naming:shared:end -->\n"
+        self.found("commands", {**CODE, "d/NAMING.md": page})
+
+    def test_a_comment_without_an_end_or_in_indented_code_is_text(self):
+        self.found("links", {"a.md": "text <!-- open\n\n[x](gone.md)\n"})
+        self.found("links", {"a.md": "text\n\n    <!--\n\n[x](gone.md)\n\n-->\n"})
+        self.clean("links", {"a.md": "text <!-- open\n\n[x](gone.md)\n-->\n"})
+
+    def test_a_fence_ends_with_its_quote_and_opens_in_no_indented_code(self):
+        self.found("links", {"a.md": "> ```\n> code\n\n[x](gone.md)\n"})
+        self.found("links", {"a.md": "text\n\n    ```\n\n[x](gone.md)\n"})
+        self.clean("links", {"a.md": "- item\n\n  more\n\n      ```\n      [x](gone.md)\n      ```\n"})
+
+    def test_a_cd_to_the_top_is_judged_on(self):
+        for cd in (
+            'cd "$(git rev-parse --show-toplevel)"',
+            "cd $(git rev-parse --show-toplevel)",
+            'ROOT="$(git rev-parse --show-toplevel)"\ncd "${ROOT}"',
+            'cd ../x\ncd "$(git rev-parse --show-toplevel)"',
+        ):
+            self.found("commands", {**CODE, "a.md": f"```bash\n{cd}\nmake nothing\n```\n"})
+
+    def test_what_a_cd_leaves_out_is_counted(self):
+        block = '```bash\ncd "${ROOT}"\nscripts/run.sh --slow\nX=1 make up\ncat scripts/a.txt\n```\n'
+        self.assertIn("not judged: 4", self.clean("options", {**CODE, "a.md": block}))
+
+    def test_a_bare_word_after_in_names_no_repository(self):
+        self.found("commands", {**CODE, "a.md": "This comes from charts and in deploy: `make nothing`.\n"})
+        for text in ("In `charts`", "In [infra](https://x.test/)", "In the infra repository", "In infra's page"):
+            self.clean("commands", {**CODE, "a.md": f"{text}: `make nothing`.\n"})
+
+    def test_the_website_and_the_organizations_repository_know_their_own_names(self):
+        self.clean("commands", {**CODE, "a.md": "In this organization's repository: `make nothing`.\n"})
+        self.remote(".github")
+        self.found("commands", {})
+
+    def test_the_website_is_its_own_name(self):
+        self.remote("lodestar-platform.github.io")
+        self.found("commands", {**CODE, "a.md": "In the website repository: `make nothing`.\n"})
+
+    def test_a_reference_definition_ends_after_address_and_title(self):
+        self.clean("links", {"a.md": "[Note]: this is text\n"})
+        self.found("links", {"a.md": "[r]: gone.md 'A title'\n"})
+
+    def test_a_here_document_is_found_among_words_only(self):
+        for line in ("# cat <<EOF", 'echo "<<EOF"', "echo 'a\n<<EOF\n'", "cat <<<EOF", "echo $((1<<n))"):
+            self.found("commands", {**CODE, "a.md": f"```bash\n{line}\nmake nothing\n```\n"})
+        for line in ("cat <<-'EOF' >x", 'x="$(cat <<EOF'):
+            self.clean("commands", {**CODE, "a.md": f"```bash\n{line}\nmake nothing\nEOF\n```\n"})
+
+    def test_only_real_tags_leave_an_anchor(self):
+        self.clean("anchors", {"a.md": "## a <= 5 > b\n\n## c <br/> d\n\n[x](#a--5--b) [y](#c--d)\n"})
+
+    def test_a_setext_heading_may_begin_with_emphasis(self):
+        self.clean("anchors", {"a.md": "*One* more\n---\n\n-two\n---\n\n[x](#one-more) [y](#-two)\n"})
+
+    def test_a_srcset_is_a_list(self):
+        self.clean("links", {"b.png": "", "a.md": '<source srcset="b.png 1x, b.png 2x">\n'})
+        self.assertIn("gone.png", self.found("links", {"a.md": '<source srcset="b.png 1x, gone.png 2x">\n'}))
+
+    def test_a_placeholder_is_a_word_for_bash(self):
+        block = "```bash\ngit clone <YOUR_REPO_URL> && cd x\nkubectl get <pod name> | grep <v1.2-x>\n```\n"
+        self.clean("shell", {"a.md": block})
+        for wrong in ("cat < file >", "cat <(ls", "cat <<EOF >"):
+            self.found("shell", {"a.md": f"```bash\n{wrong}\n```\n"})
+
+    def test_a_huge_page_or_line_is_a_finding(self):
+        for text in ("x\n" * 600_000, "x" * 20_001 + "\n"):
+            self.put({"a.md": text, "b.md": "[x](a.md#no)\n"})
+            code, out = self.run_it()
+            self.assertEqual(code, 1, out)
+            self.assertRegex(out, r"a\.md:1 size ")
+
+
 class Settings(Repo):
     def test_without_settings_links_and_anchors_only(self):
         self.put({"a.md": "### deep [x](gone.md) [y](#no) `make nothing`\n"})

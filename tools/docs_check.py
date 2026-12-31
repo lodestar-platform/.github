@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# lodestar-copy 1.0.0 sha256=65be055d86a9d3502c683e3aafb14f6a17d07578800bfdd74371c14903e3ae7d
+# lodestar-copy 1.0.0 sha256=4b2bc4ec4cab90c12cffc2fbc4c177f82299dcac6ffa5af24993456ad3af4325
 """Checks the Markdown pages of a repository, without a network. It runs nothing from a page.
 
 Usage: python3 -I tools/docs_check.py [--root DIR] [--config FILE]
@@ -37,8 +37,11 @@ RULES += ("commands", "paths", "options", "variables", "shell")
 ORGANIZATION = "lodestar-platform"
 REPOSITORIES = r"(?:orrery|infra|deploy|charts|pipelines|fullstack_template|template|website|\.github)"
 ELSEWHERE = re.compile(
-    rf"\b(?:in|from|of)\s+(?:(?:the|a|an|your|its|our)\s+)?[\[*]*`?(?P<name>{REPOSITORIES})`?[\]*]*(?![\w/.-])"
-    rf"|\b(?P<owner>{REPOSITORIES})(?:`)?(?:'s\b|\s+(?:repository|repo|checkout|clone)\b)"
+    # a bare word after "in" may be anything: it names a repository in backticks or as a link
+    rf"\b(?:in|from|of)\s+(?:(?:the|a|an|your|its|our)\s+)?\*{{0,2}}(?=\[|`)\[?`?(?P<name>{REPOSITORIES})"
+    r"(?:`(?!\w)|(?=\]))"
+    rf"|(?<![\w/-])(?P<owner>{REPOSITORIES})[`\]*]*(?:'s\b|\s+(?:repository|repo|checkout|clone)\b)"
+    r"|\b(?P<organization>this organization's)\s+(?:repository|repo|checkout|clone)\b"
     r"|\b(?:another|other|the project's|your project's|the service's|the new)\s+(?:repository|repo|folder|checkout)\b"
     r"|\b(?:the|your) (?:project|service)'s own\b"
     rf"|\((?P<aside>{REPOSITORIES})(?:\s+repository)?[,:]",
@@ -49,12 +52,15 @@ CATEGORIES = ("setup", "deploy", "operate", "debug", "teardown", "troubleshootin
 PROCEDURES = ("setup", "deploy", "operate", "teardown")
 HEAD = ["When", "Before you start", "How long", "Who"]
 LIMIT = 800
+BYTES, LINE = 1 << 20, 20_000  # a larger page or a longer line is not read
 # Names that tools read by themselves: a repository need not mention them.
 TOOL_NAMES = re.compile(
     r"(HOME|PATH|TMPDIR|LANG|LC_\w+|CI|TERM|NO_COLOR|KUBECONFIG|GH_\w+|GITHUB_\w+|GIT_\w+|TF_\w+|HELM_\w+|DOCKER_\w+"
     r"|CLOUDSDK_\w+|UV_\w+|PIP_\w+|NODE_\w+|NPM_\w+|PYTHON\w+|PYTEST_\w+|BATS_\w+|MAKE\w*)$"
 )
 SHELLS = ("bash", "sh", "shell", "zsh", "")
+TOP = "$(git rev-parse --show-toplevel)"
+PLACEHOLDER = re.compile(r"(?<!<)<[\w.-](?:[\w .-]*[\w.-])?>")  # <name>, never a redirection
 
 
 class Unreadable(Exception):
@@ -79,6 +85,7 @@ class Page:
     def _split(self):
         fence = comment = False
         indented, in_list, blank = False, False, True
+        last_end = max((n for n, x in enumerate(self.lines, 1) if "-->" in x), default=0)
         front = bool(self.lines) and self.lines[0] == "---" and "---" in self.lines[1:]
         self.titled = front and any(x.startswith("title:") for x in self.lines[1 : self.lines[1:].index("---") + 1])
         for number, line in enumerate(self.lines, 1):
@@ -86,9 +93,11 @@ class Page:
                 front = number == 1 or line != "---"
                 continue
             quoted = re.match(r"(?: {0,3}> ?)*", line).end()
+            if fence and line[:quoted].count(">") < fence[2][1]:
+                fence = False  # the quote that held it has ended
             if fence:
                 mark, indent, body = fence
-                text = line[quoted:] if body[1] else line
+                text = line[re.match(rf"(?: {{0,3}}> ?){{{body[1]}}}", line).end() :] if body[1] else line
                 end = re.match(r"\s*(`{3,}|~{3,})\s*$", text)
                 if end and end[1].startswith(mark):
                     fence = False
@@ -101,23 +110,27 @@ class Page:
                     continue
                 comment, text = False, text.split("-->", 1)[1]
             opening = re.match(r"(\s*)(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})\s*([^\s`{]*)", text)
-            if opening:
-                body = ([], bool(quoted))
+            if opening and (in_list or len(opening[1]) < 4 or opening[0].lstrip()[0] not in "`~"):
+                in_list = opening[0].lstrip()[0] not in "`~" or (in_list and opening[1] != "")
+                body = ([], line[:quoted].count(">"))
                 fence = (opening[2], len(opening[1]), body)
                 self.blocks.append((number, opening[3].lower(), body[0]))
                 blank = False
                 continue
-            text = re.sub(r"(`+)(?:(?!\1).)*\1|<!--.*?-->", lambda m: m[0] if m[1] else "", text)
-            if "<!--" in re.sub(r"(`+).*?\1", "", text):
-                comment, text = True, text[: text.rindex("<!--")]
+            deep = text.startswith(("    ", "\t"))
+            if not (deep and not in_list and (indented or blank)):  # indented code holds no comment
+                text = re.sub(r"(`+)(?:(?!\1).)*\1|<!--.*?-->", lambda m: m[0] if m[1] else "", text)
+                opened = re.sub(r"(`+).*?\1", lambda m: " " * len(m[0]), text).rfind("<!--")
+                if opened >= 0 and last_end > number:
+                    comment, text = True, text[:opened]
             if not text.strip():
                 blank = True
                 self.prose[number] = ""
                 continue
-            deep = text.startswith(("    ", "\t"))
             indented = deep and not in_list and (indented or blank)
             if not deep:
-                in_list = bool(re.match(r"\s{0,3}(?:[-*+]|\d+[.)])\s", text)) or (in_list and not blank)
+                marker = bool(re.match(r"\s{0,3}(?:[-*+]|\d+[.)])\s", text))
+                in_list = marker or (in_list and (not blank or text.startswith("  ")))
             blank = False
             if not indented:
                 self.prose[number] = text
@@ -162,7 +175,7 @@ class Page:
                 re.match(r" {0,3}(=+|-+)\s*$", text)
                 and previous
                 and previous[0] == number - 1
-                and not re.match(r"\s*([-*+>|#<]|\d+[.)])", previous[1])
+                and not re.match(r"\s*([-*+]\s|[>|<]|#{1,6}(\s|$)|\d+[.)]\s)", previous[1])
             ):
                 self.headings.append((previous[0], 1 if "=" in text else 2, previous[1].strip()))
             for level, words in re.findall(r"<h([1-6])\b[^>]*>(.*?)(?:</h\1>|$)", self.bare.get(number, "")):
@@ -178,7 +191,7 @@ class Page:
             for index in range(0, len(parts), 3):
                 text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", parts[index])
                 text = re.sub(r"\[([^\]]*)\](\([^)]*\)|\[[^\]]*\])", r"\1", text)
-                text = re.sub(r"<[^>]*>", "", text)
+                text = re.sub(r"<[A-Za-z/!][^>]*>", "", text)
                 text = re.sub(r"(?<![^\W_])(_+)(?=\S)(.+?)(?<=\S)\1(?![^\W_])", r"\2", text)
                 words += html.unescape(text) + (parts[index + 2] if index + 2 < len(parts) else "")
             base = slug = "".join(
@@ -200,13 +213,20 @@ class Page:
             joined = "\n".join(self.bare[number] for number, _ in block)
             for pattern in (
                 r"\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)",
-                r"(?m)^ {0,3}\[[^\]^]+\]:\s*(<[^<>\n]*>|\S+)",
-                r"<(?:a|img|source)\b[^>]*?\s(?:href|src|srcset)\s*=\s*[\"']([^\"']*)[\"']",
+                r"(?m)^ {0,3}\[[^\]^]+\]:\s*(<[^<>\n]*>|\S+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*$",
             ):
                 for match in re.finditer(pattern, joined):
                     target = match[1].strip("<>")
                     if target:
                         yield first + joined[: match.start(1)].count("\n"), target
+            for tag in re.finditer(r"<(?:a|img|source)\b[^<>]*>", joined):
+                for name, _, value in re.findall(r"\s(href|src|srcset)\s*=\s*([\"'])(.*?)\2", tag[0]):
+                    several = name == "srcset" and "data:" not in value
+                    for target in (
+                        [each.split()[0] for each in value.split(",") if each.split()] if several else [value]
+                    ):
+                        if target:
+                            yield first + joined[: tag.start()].count("\n"), target
 
 
 class Check:
@@ -224,8 +244,9 @@ class Check:
         self.settings(config)
         address = self.git("remote", "get-url", "origin", must=False).strip()
         self.names = {self.root.name, address.rsplit("/", 1)[-1].removesuffix(".git")}
-        if "fullstack_template" in self.names:
-            self.names.add("template")
+        for name, other in (("fullstack_template", "template"), ("lodestar-platform.github.io", "website")):
+            if name in self.names:
+                self.names.add(other)
         self.pages = {}
         for name in sorted(self.tracked):
             if name.endswith(".md") and not self.excluded(name):
@@ -288,7 +309,15 @@ class Check:
 
     def page(self, name):
         if name not in self.cache:
-            self.cache[name] = Page(name, self.text(name).replace("\r\n", "\n"))
+            text = None
+            if not self.inside(name) or not (self.root / name).is_file() or (self.root / name).stat().st_size <= BYTES:
+                text = self.text(name).replace("\r\n", "\n")
+            if text is None or max(map(len, text.split("\n"))) > LINE:
+                why = f"not read: above {BYTES} bytes, or a line above {LINE} characters"
+                self.findings.append((name, 1, "size", why))
+                text = None
+            self.cache[name] = Page(name, text or "")
+            self.cache[name].unread = text is None
         return self.cache[name]
 
     def code(self, name):
@@ -332,7 +361,13 @@ class Check:
                 self.add("links", page.path, line, f"{target}: no such tracked file")
             elif (self.root / path).is_symlink() and not self.inside(path):
                 self.add("links", page.path, line, f"{target}: leads out of the repository")
-            elif "anchors" in self.rules and anchor and path.endswith(".md") and (self.root / path).is_file():
+            elif (
+                "anchors" in self.rules
+                and anchor
+                and path.endswith(".md")
+                and (self.root / path).is_file()
+                and not self.page(path).unread
+            ):
                 wanted = urllib.parse.unquote(anchor).removeprefix("user-content-")
                 if not re.match(r"L\d+", wanted) and wanted not in self.page(path).anchors():
                     self.add("anchors", page.path, line, f"{target}: no such heading")
@@ -480,7 +515,7 @@ class Check:
             texts.append(page.lines[row])
         texts += [raw for number, _, raw in page.headings if number <= line][-1:]
         for found in ELSEWHERE.finditer(" ".join(texts)):
-            name = found["name"] or found["owner"] or found["aside"]
+            name = found["name"] or found["owner"] or found["aside"] or (found["organization"] and ".github")
             if not name or name not in self.names:
                 return True
         return False
@@ -516,7 +551,7 @@ class Check:
             if language not in (*SHELLS, "console"):
                 continue
             away = [False]
-            pending, start, heredoc = "", 0, ""
+            pending, start, heredoc, quotes = "", 0, "", []
             for offset, line in enumerate(body, 1):
                 if heredoc:
                     heredoc = "" if line.strip() == heredoc else heredoc
@@ -529,10 +564,15 @@ class Check:
                 if line.endswith("\\"):
                     pending += line[:-1] + " "
                     continue
-                marker = re.search(r"(?<!<)<<-?\s*[\"']?([A-Za-z_]\w*)", line)
-                heredoc = marker[1] if marker else ""
+                heredoc, quotes = opens(line, quotes if language else [])
                 yield start, pending + line, away, language
                 pending, start = "", 0
+
+    def stays_at_top(self, text, roots):
+        """Does the cd of this line stay at the top of the repository? `roots` are the names the block set to it."""
+        target = re.search(r"\b(?:cd|pushd)\s+(\"[^\"]*\"|\$\([^()]*\)|[^\s;&|()]+)", text)
+        word = target[1].strip('"') if target else ""
+        return word in (".", TOP) or (word.startswith("$") and word.removeprefix("$").strip("{}") in roots)
 
     def check_code(self, page):
         # the shared part of NAMING.md gives names of every repository as examples
@@ -540,9 +580,15 @@ class Check:
             next((n for n, x in enumerate(page.lines, 1) if x == f"<!-- naming:shared:{mark} -->"), 0)
             for mark in ("start", "end")
         )
+        if page.path != "NAMING.md":
+            start = end = 0
+        roots = {}  # by block: the names set to the top of the repository
         for line, text, away, language in self.logical(page):
             if start < line < end:
                 continue
+            found = re.match(rf"\s*(?:export\s+|local\s+)?([A-Za-z_]\w*)=\"?{re.escape(TOP)}\"?\s*(?:$|[;&#])", text)
+            if found:
+                roots.setdefault(id(away), set()).add(found[1])
             for words in self.simple_commands(text) or []:
                 assigned = []
                 while words and re.match(r"[A-Za-z_]\w*=|(env|sudo|time|then|do|\$|!)$", words[0]):
@@ -552,11 +598,10 @@ class Check:
                 if not words:
                     continue
                 if words[0] in ("cd", "pushd"):
-                    target = words[1] if len(words) > 1 else ""
-                    away[0] = target not in (".", "$(git", "$")
+                    away[0] = not self.stays_at_top(text, roots.get(id(away), ()))
                     continue
                 if away[0]:
-                    self.unjudged += words[0] == "make"
+                    self.unjudged += self.left_out(words, assigned)
                     continue
                 if words[0] == "make":
                     self.check_make(page, line, words[1:], assigned)
@@ -566,6 +611,15 @@ class Check:
                     self.check_script(page, line, words)
                 if language:
                     self.check_paths(page, line, words)
+
+    def left_out(self, words, assigned):
+        """How much of a command would have been looked at."""
+        if words[0] == "make":
+            return sum(not word.startswith("-") for word in words[1:]) + len(assigned)
+        script = words[1] if words[0] in ("bash", "sh") and len(words) > 1 else words[0]
+        if script.removeprefix("./") in self.tracked and script.endswith(".sh"):
+            return 1
+        return sum("/" in word and word.removeprefix("./").split("/")[0] in self.folders for word in words)
 
     def check_make(self, page, line, words, assigned):
         targets, skip = [], False
@@ -606,6 +660,7 @@ class Check:
                 else:
                     self.missing("commands", page, line, f"make {target}: no such target")
         if not known:
+            self.unjudged += len(assigned)
             return
         for name in assigned:
             if TOOL_NAMES.match(name) or re.search(rf"(?<!\w){name}(?!\w)", self.reached):
@@ -690,6 +745,7 @@ class Check:
         ]
 
         def parse(script):
+            script = PLACEHOLDER.sub("placeholder", script)
             done = subprocess.run(
                 ["bash", "--norc", "--noprofile", "-n"],
                 input=script.encode(),
@@ -714,6 +770,8 @@ class Check:
         if code_rules:
             self.build()
         for page in self.pages.values():
+            if page.unread:
+                continue
             self.check_links(page)
             self.check_titles(page)
             if code_rules:
@@ -737,6 +795,44 @@ class Check:
             if not any(fnmatch.fnmatchcase(name, item["pattern"]) for name in self.tracked):
                 kept.append((self.config, 1, "settings", f"exclude {item['pattern']!r}: matches nothing"))
         return sorted(kept)
+
+
+def opens(line, quotes):
+    """(the word that ends the here-document this line opens, or nothing; the quotes that stay open after it).
+    A `<<` in a comment, in a string or in arithmetic opens none."""
+    found, index, stack = "", 0, list(quotes)
+    while index < len(line):
+        rest, top = line[index:], stack[-1] if stack else ""
+        step = 1
+        if top == "'":
+            if rest[0] == "'":
+                stack.pop()
+        elif rest[0] == "\\":
+            step = 2
+        elif rest.startswith(("$((", "((")):
+            stack.append("((")
+            step = 3 if rest[0] == "$" else 2
+        elif rest.startswith("$("):
+            stack.append("(")
+            step = 2
+        elif top == '"':
+            if rest[0] == '"':
+                stack.pop()
+        elif rest[0] in "\"'":
+            stack.append(rest[0])
+        elif top == "((" and rest.startswith("))"):
+            stack.pop()
+            step = 2
+        elif top == "(" and rest[0] == ")":
+            stack.pop()
+        elif rest[0] == "#" and (not index or line[index - 1] in " \t;&|("):
+            break
+        elif rest.startswith("<<<"):
+            step = 3
+        elif top != "((" and (here := re.match(r"<<-?\s*\\?([\"']?)([A-Za-z_][\w.-]*)\1", rest)):
+            found, step = found or here[2], here.end()
+        index += step
+    return found, stack
 
 
 def printable(text):
